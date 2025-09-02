@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Public Chat</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        #chat-messages {
+            height: calc(100vh - 120px);
+            overflow-y: auto;
+            scroll-behavior: smooth;
+        }
+        .message {
+            opacity: 0;
+            animation: fadeIn 0.5s forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .typing-indicator {
+            font-style: italic;
+            color: gray;
+        }
+        input:focus {
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.5);
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen flex flex-col items-center justify-center">
+    <div class="w-full max-w-2xl bg-white rounded-lg shadow-xl p-6 flex flex-col h-screen max-h-screen">
+        <h1 class="text-2xl font-bold text-center mb-4 text-indigo-700">Welcome to Public Live Chat</h1>
+        <p class="text-sm text-gray-500 text-center mb-4">No login required! Messages sync across all open tabs/windows in real browser.</p>
+        
+        <!-- Username Input -->
+        <div class="mb-4">
+            <label for="username" class="block text-sm font-medium text-gray-700">Your Name (optional):</label>
+            <input type="text" id="username" placeholder="Enter a username..." class="mt-1 p-2 w-full border rounded-md focus:ring-blue-500 focus:border-blue-500">
+        </div>
+        
+        <!-- Chat Messages Area -->
+        <div id="chat-messages" class="flex-1 bg-gray-50 rounded-md p-3 mb-4 border overflow-hidden">
+            <div class="text-center text-gray-400 py-4">
+                <img src="https://placehold.co/100x100?text=Chat" alt="Illustrated chat bubble icon with multiple speech bubbles in a circular arrangement, representing conversation and messaging, in soft blue and gray tones" />
+                <p>Start chatting! Messages will appear here.</p>
+            </div>
+        </div>
+        
+        <!-- Typing Indicator -->
+        <div id="typing-indicator" class="text-sm typing-indicator mb-2 hidden"></div>
+        
+        <!-- Message Input Form -->
+        <form id="message-form" class="flex">
+            <input type="text" id="message-input" placeholder="Type your message..." class="flex-1 p-2 border rounded-l-md focus:outline-none" required>
+            <button type="submit" class="bg-indigo-600 text-white px-4 py-2 rounded-r-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                Send
+            </button>
+        </form>
+    </div>
+
+    <script>
+        // Initialize BroadcastChannel for cross-tab messaging
+        const channel = new BroadcastChannel('public-chat');
+
+        // Get elements
+        const messagesContainer = document.getElementById('chat-messages');
+        const messageForm = document.getElementById('message-form');
+        const messageInput = document.getElementById('message-input');
+        const usernameInput = document.getElementById('username');
+        const typingIndicator = document.getElementById('typing-indicator');
+
+        let isTyping = false;
+
+        // Function to display a message
+        function displayMessage(username, message, timestamp, isOwn = false) {
+            const messageEl = document.createElement('div');
+            messageEl.className = `message p-3 rounded-lg mb-3 flex items-start ${isOwn ? 'bg-indigo-200 ml-auto max-w-xs' : 'bg-white shadow-sm'}`;
+            messageEl.innerHTML = `
+                <div class="flex-shrink-0 mr-3">
+                    <img src="https://placehold.co/40x40?text=${username.charAt(0).toUpperCase()}" alt="Avatar for user ${username}: simple circular portrait with initials ${username.charAt(0).toUpperCase()}, gradient background in warm tones, friendly expression, cartoon style" class="w-10 h-10 rounded-full border-2 border-gray-200" />
+                </div>
+                <div class="flex-1">
+                    <div class="font-semibold text-sm text-gray-800">${username || 'Anonymous'}</div>
+                    <div class="text-gray-700 mt-1">${message}</div>
+                    <div class="text-xs text-gray-500 mt-1">${timestamp}</div>
+                </div>
+            `;
+            messagesContainer.appendChild(messageEl);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+
+            // Remove initial placeholder if present
+            const placeholder = messagesContainer.querySelector('.text-center');
+            if (placeholder) {
+                placeholder.style.display = 'none';
+            }
+        }
+
+        // Handle incoming messages from other tabs
+        channel.onmessage = (event) => {
+            if (event.data.type === 'chat-message') {
+                const { username, message, timestamp } = event.data;
+                displayMessage(username, message, timestamp);
+            } else if (event.data.type === 'typing') {
+                if (event.data.isTyping) {
+                    typingIndicator.textContent = `${event.data.username} is typing...`;
+                    typingIndicator.classList.remove('hidden');
+                } else {
+                    typingIndicator.classList.add('hidden');
+                }
+            }
+        };
+
+        // Handle form submission
+        messageForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const message = messageInput.value.trim();
+            if (!message) return;
+
+            const username = usernameInput.value.trim() || 'Anonymous';
+            const timestamp = new Date().toLocaleString();
+
+            // Display locally
+            displayMessage(username, message, timestamp, true);
+
+            // Send to other tabs
+            channel.postMessage({
+                type: 'chat-message',
+                username,
+                message,
+                timestamp
+            });
+
+            // Clear input
+            messageInput.value = '';
+
+            // Stop typing
+            if (isTyping) {
+                isTyping = false;
+                channel.postMessage({
+                    type: 'typing',
+                    username,
+                    isTyping: false
+                });
+            }
+        });
+
+        // Handle typing indicator
+        messageInput.addEventListener('input', () => {
+            const username = usernameInput.value.trim() || 'Anonymous';
+            if (messageInput.value.length > 0 && !isTyping) {
+                isTyping = true;
+                channel.postMessage({
+                    type: 'typing',
+                    username,
+                    isTyping: true
+                });
+            } else if (messageInput.value.length === 0 && isTyping) {
+                isTyping = false;
+                channel.postMessage({
+                    type: 'typing',
+                    username,
+                    isTyping: false
+                });
+            }
+        });
+
+        // Stop typing when focus is lost
+        messageInput.addEventListener('blur', () => {
+            if (isTyping) {
+                isTyping = false;
+                const username = usernameInput.value.trim() || 'Anonymous';
+                channel.postMessage({
+                    type: 'typing',
+                    username,
+                    isTyping: false
+                });
+            }
+        });
+
+        // Add some fun initial messages (simulate)
+        setTimeout(() => {
+            displayMessage('System', 'Welcome to the chat! This is a demo message.', new Date().toLocaleString());
+        }, 1000);
+    </script>
+</body>
+</html>
